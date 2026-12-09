@@ -1,0 +1,57 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raw WebXR test (no Godot)</title>
+<style>body{font:24px sans-serif;background:#222;color:#eee;text-align:center}button{font-size:40px;margin:20px;padding:20px 40px}</style>
+</head>
+<body>
+<h1>Raw WebXR test (no Godot)</h1>
+<p>In VR: left eye red, right eye blue, both pulse. If you see that, WebXR itself works.</p>
+<button id="go">ENTER VR (raw)</button>
+<pre id="log" style="text-align:left;font-size:16px"></pre>
+<script>
+// The simplest possible WebXR app: plain WebGL, XRWebGLLayer, local-floor,
+// clears each eye to a colour. Separates Godot problems from browser ones.
+const log = (...a) => { console.log(...a); document.getElementById("log").textContent += a.join(" ") + "\n"; };
+log("UA:", navigator.userAgent);
+log("navigator.xr:", !!navigator.xr, " XRWebGLBinding:", typeof XRWebGLBinding);
+if (navigator.xr) navigator.xr.isSessionSupported("immersive-vr").then(s => log("immersive-vr supported:", s));
+document.getElementById("go").onclick = async () => {
+	try {
+		const canvas = document.createElement("canvas");
+		const gl = canvas.getContext("webgl2", { xrCompatible: true });
+		log("OVR_multiview2:", !!gl.getExtension("OVR_multiview2"), " OCULUS_multiview:", !!gl.getExtension("OCULUS_multiview"));
+		const session = await navigator.xr.requestSession("immersive-vr", { requiredFeatures: ["local-floor"] });
+		log("session started");
+		session.addEventListener("end", () => log("session ended"));
+		session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
+		const space = await session.requestReferenceSpace("local-floor");
+		let frames = 0, posed = 0;
+		session.requestAnimationFrame(function frame(t, xrFrame) {
+			session.requestAnimationFrame(frame);
+			const pose = xrFrame.getViewerPose(space);
+			const layer = session.renderState.baseLayer;
+			gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+			frames++;
+			if (!pose) return;
+			posed++;
+			const k = 0.5 + 0.5 * Math.sin(t / 300);
+			pose.views.forEach((view, i) => {
+				const vp = layer.getViewport(view);
+				gl.enable(gl.SCISSOR_TEST);
+				gl.viewport(vp.x, vp.y, vp.width, vp.height);
+				gl.scissor(vp.x, vp.y, vp.width, vp.height);
+				if (i === 0) gl.clearColor(k, 0, 0, 1); else gl.clearColor(0, 0, k, 1);
+				gl.clear(gl.COLOR_BUFFER_BIT);
+			});
+			if (frames === 90) log("90 frames, with pose:", posed);
+		});
+	} catch (e) {
+		log("ERROR:", e.message || e);
+	}
+};
+</script>
+</body>
+</html>
